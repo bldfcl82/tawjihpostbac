@@ -1,0 +1,34 @@
+name: Mise à jour des actualités TawjihPostBac
+
+on:
+  schedule:
+    # Exécution automatique deux fois par jour à 08:00 et 18:00 UTC
+    - cron: "0 8,18 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-news:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v4
+
+      - name: Configurer Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Mettre à jour news.json via Gemini
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: python3 update_news.py
+
+      - name: Enregistrer si modifié
+        run: |
+          git config user.name "TawjihPostBac Bot"
+          git config user.email "bot@tawjihpostbac.ma"
+          git add news.json
+          git diff --staged --quiet || (git commit -m "chore: mise à jour automatique des actualités" && git push)
