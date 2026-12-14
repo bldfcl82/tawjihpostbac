@@ -1,0 +1,29 @@
+[
+  {
+    "date": "2026-12-12",
+    "title_fr": "Campus France Maroc : date limite prolongée",
+    "title_ar": "كامبوس فرانس المغرب : تمديد آخر أجل للترشيح",
+    "summary_fr": "Date limite des candidatures prolongée au 15 décembre 2026.",
+    "summary_ar": "تمديد آخر أجل لتقديم ملفات الترشيح إلى 15 دجنبر 2026.",
+    "url": "https://www.maroc.campusfrance.org/",
+    "image": ""
+  },
+  {
+    "date": "2026-12-10",
+    "title_fr": "Parcoursup 2027 : calendrier officiel",
+    "title_ar": "Parcoursup 2027 : الجدولة الرسمية",
+    "summary_fr": "Ouverture des vœux le 18 janvier et clôture le 11 mars 2027.",
+    "summary_ar": "فتح تسجيل الرغبات في 18 يناير وإغلاقه في 11 مارس 2027.",
+    "url": "https://www.parcoursup.gouv.fr/",
+    "image": ""
+  },
+  {
+    "date": "2026-12-08",
+    "title_fr": "UM6P FGSES : candidatures Licence 2027",
+    "title_ar": "UM6P FGSES : الترشح للإجازة 2027",
+    "summary_fr": "Candidatures ouvertes du 15 décembre 2026 au 15 mars 2027.",
+    "summary_ar": "باب الترشيح مفتوح من 15 دجنبر 2026 إلى 15 مارس 2027.",
+    "url": "https://www.um6p.ma/",
+    "image": ""
+  }
+]
