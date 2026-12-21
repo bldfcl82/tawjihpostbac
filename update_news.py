@@ -1,52 +1,32 @@
 #!/usr/bin/env python3
 """
 Met à jour automatiquement news.json pour tawjihpostbac.ma
-via des flux RSS publics + l'API Gemini (Google AI Studio).
+via l'API Gemini avec Google Search Grounding (aucun blocage IP GitHub Actions / HTTP 503).
 Aucune dépendance externe requise (bibliothèque standard Python 3 uniquement).
 """
 
 import json
 import os
 import re
+import socket
 import urllib.error
 import urllib.parse
 import urllib.request
-import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
-
-# 1. Sources RSS surveillées (portails marocains + flux Google Actualités ciblés Maroc)
-RSS_SOURCES = [
-    "https://www.tawjihnet.net/actualites/feed/",
-    "https://www.tawjihnet.net/actualites-/feed/",
-    "https://news.google.com/rss/search?q="
-    + urllib.parse.quote("site:enssup.gov.ma OR site:maroc.campusfrance.org OR site:9rayti.com concours bac maroc")
-    + "&hl=fr&gl=MA&ceid=MA:fr",
-    "https://news.google.com/rss/search?q="
-    + urllib.parse.quote("مباريات ما بعد الباكالوريا المغرب OR توجيه نت")
-    + "&hl=ar&gl=MA&ceid=MA:ar",
-]
 
 NEWS_FILE = "news.json"
 MAX_ITEMS = 12
 GEMINI_MODEL = "gemini-2.5-flash"
-USER_AGENT = "Mozilla/5.0 (compatible; TawjihPostBacBot/1.1; +https://tawjihpostbac.ma)"
+USER_AGENT = "Mozilla/5.0 (compatible; TawjihPostBacBot/2.0; +https://tawjihpostbac.ma)"
 
-# Domaines dont les images contiennent souvent un logo tiers : on les ignore pour utiliser le visuel Tawjih Post-Bac
+# Domaines dont les images contiennent un logo/badge tiers : on les ignore pour afficher le visuel Tawjih Post-Bac
 BLOCKED_IMAGE_DOMAINS = ("tawjihnet.net",)
 
-
-def http_get(url: str, timeout: int = 15) -> tuple[str, str]:
-    """Retourne (html, url_finale_apres_redirection)."""
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        final_url = resp.geturl() or url
-        body = resp.read().decode("utf-8", errors="replace")
-        return body, final_url
-
-
-def strip_html(text: str) -> str:
-    clean = re.sub(r"<[^>]+>", " ", text or "")
-    return re.sub(r"\s+", " ", clean).strip()
+# Force IPv4 pour éviter "[Errno 101] Network is unreachable" sur GitHub Actions
+_orig_getaddrinfo = socket.getaddrinfo
+def _ipv4_getaddrinfo(host, port, family=0, type=0, proto=0, flags=0):
+    return _orig_getaddrinfo(host, port, socket.AF_INET, type, proto, flags)
+socket.getaddrinfo = _ipv4_getaddrinfo
 
 
 def is_clean_image(url: str) -> bool:
@@ -62,92 +42,79 @@ def is_clean_image(url: str) -> bool:
     return True
 
 
-def extract_meta_image(html: str, base_url: str) -> str:
-    """Extrait og:image ou twitter:image d'une page HTML."""
-    patterns = (
-        r'<meta[^>]+property=["\']og:image(?::secure_url)?["\'][^>]+content=["\']([^"\']+)["\']',
-        r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+property=["\']og:image(?::secure_url)?["\']',
-        r'<meta[^>]+name=["\']twitter:image["\'][^>]+content=["\']([^"\']+)["\']',
-        r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+name=["\']twitter:image["\']',
-    )
-    for pat in patterns:
-        m = re.search(pat, html, re.IGNORECASE)
-        if m:
-            candidate = urllib.parse.urljoin(base_url, m.group(1).strip())
-            if is_clean_image(candidate):
-                return candidate
+def extract_og_image(article_url: str) -> str:
+    """Essaie de récupérer l'image officielle (og:image / twitter:image) d'un article hors domaines bloqués."""
+    if not article_url or any(dom in article_url.lower() for dom in BLOCKED_IMAGE_DOMAINS):
+        return ""
+    try:
+        req = urllib.request.Request(article_url, headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            final_url = resp.geturl() or article_url
+            if any(dom in final_url.lower() for dom in BLOCKED_IMAGE_DOMAINS):
+                return ""
+            html = resp.read().decode("utf-8", errors="replace")
+        patterns = (
+            r'<meta[^>]+property=["\']og:image(?::secure_url)?["\'][^>]+content=["\']([^"\']+)["\']',
+            r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+property=["\']og:image(?::secure_url)?["\']',
+            r'<meta[^>]+name=["\']twitter:image["\'][^>]+content=["\']([^"\']+)["\']',
+            r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+name=["\']twitter:image["\']',
+        )
+        for pat in patterns:
+            m = re.search(pat, html, re.IGNORECASE)
+            if m:
+                candidate = urllib.parse.urljoin(final_url, m.group(1).strip())
+                if is_clean_image(candidate):
+                    return candidate
+    except Exception:
+        pass
     return ""
 
 
-def extract_og_image(article_url: str) -> str:
-    """Suit la redirection éventuelle et récupère l'image principale de l'article officiel."""
+def parse_json_array(text: str) -> list[dict]:
+    """Extrait proprement un tableau JSON depuis la réponse texte de Gemini."""
+    text = (text or "").strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```(?:json)?\s*", "", text)
+        text = re.sub(r"\s*```$", "", text)
     try:
-        html, final_url = http_get(article_url, timeout=12)
-        if any(dom in final_url.lower() for dom in BLOCKED_IMAGE_DOMAINS):
-            return ""
-        return extract_meta_image(html, final_url)
-    except Exception:
-        return ""
+        data = json.loads(text)
+        return data if isinstance(data, list) else []
+    except json.JSONDecodeError:
+        m = re.search(r"\[[\s\S]*\]", text)
+        if m:
+            try:
+                data = json.loads(m.group(0))
+                return data if isinstance(data, list) else []
+            except json.JSONDecodeError:
+                pass
+    return []
 
 
-def fetch_rss_items(feed_url: str, limit: int = 6) -> list[dict]:
-    items = []
-    try:
-        xml_text, _ = http_get(feed_url)
-        root = ET.fromstring(xml_text)
-    except Exception as err:
-        print(f"[WARN] Flux inaccessible ({feed_url}): {err}")
-        return items
+def fetch_news_via_gemini_search(api_key: str, existing_titles: list[str]) -> list[dict]:
+    """Utilise Gemini + Google Search Grounding pour récupérer les dernières actualités marocaines d'orientation."""
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    already = "\n".join(f"- {t}" for t in existing_titles[:10]) or "- (aucune)"
 
-    is_blocked_feed = any(dom in feed_url.lower() for dom in BLOCKED_IMAGE_DOMAINS)
+    prompt = f"""Nous sommes le {today}. Tu es le rédacteur en chef de TawjihPostBac (tawjihpostbac.ma), portail marocain d'orientation post-bac.
 
-    for node in root.findall(".//item")[:limit]:
-        title = (node.findtext("title") or "").strip()
-        link = (node.findtext("link") or "").strip()
-        raw_desc_html = node.findtext("description") or ""
-        desc = strip_html(raw_desc_html)[:600]
-        pub = (node.findtext("pubDate") or "").strip()
+Utilise la recherche Google pour trouver les **3 à 5 actualités les plus récentes et confirmées** (des 30 derniers jours) concernant :
+- **mabourse.enssup.gov.ma** (bourses d'études à l'étranger : Hongrie, Chine, Sénégal, Québec, etc., résultats et délais)
+- **Minhaty** (résultats, rendez-vous carte Minhaty 2026)
+- **tawjihnet.net** (actualités orientation bac et étudiants Maroc : concours, seuils, bourses)
+- **Campus France Maroc**, **Parcoursup 2027**, **UM6P**, **enssup.gov.ma**, **9rayti.com**
 
-        img = ""
-        if not is_blocked_feed:
-            enc = node.find("enclosure")
-            if enc is not None and "image" in (enc.attrib.get("type") or ""):
-                img = enc.attrib.get("url", "")
-            if not img:
-                m_img = re.search(r'<img[^>]+src=["\'](https?://[^"\']+)["\']', raw_desc_html)
-                if m_img:
-                    img = m_img.group(1)
-            if not is_clean_image(img):
-                img = ""
-            if not img and link:
-                img = extract_og_image(link)
+Actualités DÉJÀ présentes sur le site (ne PAS les répéter) :
+{already}
 
-        if title and link:
-            items.append({
-                "raw_title": title,
-                "url": link,
-                "raw_desc": desc,
-                "raw_date": pub,
-                "image": img,
-            })
-    return items
+Réponds UNIQUEMENT par un tableau JSON valide (sans texte avant ni après, sans ```json) contenant jusqu'à 5 objets avec ces clés exactes :
+- "date": string au format "YYYY-MM-DD"
+- "title_fr": string (titre court en français, max 80 caractères)
+- "title_ar": string (titre court en arabe, max 80 caractères)
+- "summary_fr": string (1 phrase factuelle en français, sans inventer de date, max 160 caractères)
+- "summary_ar": string (même phrase factuelle en arabe, max 160 caractères)
+- "url": string (URL officielle réelle de la source, commençant par https://)
 
-
-def analyze_with_gemini(item: dict, api_key: str) -> dict | None:
-    """Filtre, résume et traduit l'actualité en FR et AR via Gemini."""
-    prompt = f"""Tu es l'éditeur du site marocain d'orientation TawjihPostBac (tawjihpostbac.ma).
-Analyse cette actualité brute :
-- Titre : {item['raw_title']}
-- Description : {item['raw_desc']}
-- Date brute : {item['raw_date']}
-
-Réponds uniquement en JSON valide avec ces clés exactes :
-- "relevant": boolean (true UNIQUEMENT si cela concerne l'orientation, les concours, inscriptions, bourses, seuils ou examens post-bac 2026/2027 au Maroc ou pour bacheliers marocains)
-- "date": string au format YYYY-MM-DD (utilise la date brute ou "{datetime.now(timezone.utc).strftime('%Y-%m-%d')}")
-- "title_fr": string (titre court et clair en français, max 80 caractères)
-- "title_ar": string (titre court et clair en arabe, max 80 caractères)
-- "summary_fr": string (résumé fidèle en 1 phrase en français, sans inventer de dates ni de chiffres absents du texte, max 150 caractères)
-- "summary_ar": string (même résumé fidèle en arabe, max 150 caractères)"""
+Si aucune nouvelle actualité pertinente n'est trouvée, renvoie []."""
 
     endpoint = (
         f"https://generativelanguage.googleapis.com/v1beta/models/"
@@ -155,7 +122,8 @@ Réponds uniquement en JSON valide avec ces clés exactes :
     )
     payload = json.dumps({
         "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {"responseMimeType": "application/json", "temperature": 0.2},
+        "tools": [{"google_search": {}}],
+        "generationConfig": {"temperature": 0.1},
     }).encode("utf-8")
 
     req = urllib.request.Request(
@@ -164,25 +132,38 @@ Réponds uniquement en JSON valide avec ces clés exactes :
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-    try:
-        with urllib.request.urlopen(req, timeout=25) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        text = data["candidates"][0]["content"]["parts"][0]["text"]
-        parsed = json.loads(text)
-        if not parsed.get("relevant"):
-            return None
-        return {
-            "date": parsed.get("date") or datetime.now(timezone.utc).strftime("%Y-%m-%d"),
-            "title_fr": parsed["title_fr"],
-            "title_ar": parsed["title_ar"],
-            "summary_fr": parsed["summary_fr"],
-            "summary_ar": parsed["summary_ar"],
-            "url": item["url"],
-            "image": item.get("image", ""),
-        }
-    except Exception as err:
-        print(f"[WARN] Erreur Gemini pour {item['url']}: {err}")
-        return None
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+
+    parts = data.get("candidates", [{}])[0].get("content", {}).get("parts", [])
+    raw_text = "\n".join(p.get("text", "") for p in parts if "text" in p)
+    print(f"[INFO] Réponse Gemini reçue ({len(raw_text)} caractères).")
+    items = parse_json_array(raw_text)
+
+    results = []
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        url = (it.get("url") or "").strip()
+        title_fr = (it.get("title_fr") or "").strip()
+        title_ar = (it.get("title_ar") or "").strip()
+        if not (url.startswith("https://") and (title_fr or title_ar)):
+            continue
+        img = extract_og_image(url)
+        results.append({
+            "date": (it.get("date") or today).strip()[:10],
+            "title_fr": title_fr,
+            "title_ar": title_ar,
+            "summary_fr": (it.get("summary_fr") or "").strip(),
+            "summary_ar": (it.get("summary_ar") or "").strip(),
+            "url": url,
+            "image": img,
+        })
+    return results
+
+
+def normalize_key(s: str) -> str:
+    return re.sub(r"\W+", "", (s or "").lower())
 
 
 def main() -> None:
@@ -195,23 +176,37 @@ def main() -> None:
         with open(NEWS_FILE, "r", encoding="utf-8") as f:
             existing = json.load(f)
 
-    seen_urls = {x.get("url") for x in existing if x.get("url")}
-    added = []
+    seen_urls = {x.get("url", "").rstrip("/").lower() for x in existing if x.get("url")}
+    seen_titles = {normalize_key(x.get("title_fr", "")) for x in existing if x.get("title_fr")}
+    existing_titles = [x.get("title_fr") or x.get("title_ar") or "" for x in existing]
 
-    for feed in RSS_SOURCES:
-        for raw in fetch_rss_items(feed):
-            if raw["url"] in seen_urls:
-                continue
-            processed = analyze_with_gemini(raw, api_key)
-            if processed:
-                added.append(processed)
-                seen_urls.add(raw["url"])
+    try:
+        candidates = fetch_news_via_gemini_search(api_key, existing_titles)
+    except urllib.error.HTTPError as err:
+        body = err.read().decode("utf-8", errors="replace")[:400]
+        print(f"[ERROR] HTTP {err.code} depuis Gemini API: {body}")
+        raise SystemExit(1)
+    except Exception as err:
+        print(f"[ERROR] Échec Gemini Search: {err}")
+        raise SystemExit(1)
+
+    added = []
+    for item in candidates:
+        u = item["url"].rstrip("/").lower()
+        t = normalize_key(item["title_fr"])
+        if u in seen_urls or (t and t in seen_titles):
+            continue
+        added.append(item)
+        seen_urls.add(u)
+        if t:
+            seen_titles.add(t)
 
     if not added:
-        print("Aucune nouvelle actualité pertinente.")
+        print("Aucune nouvelle actualité pertinente trouvée.")
         return
 
     merged = (added + existing)[:MAX_ITEMS]
+    merged.sort(key=lambda x: x.get("date", ""), reverse=True)
     with open(NEWS_FILE, "w", encoding="utf-8") as f:
         json.dump(merged, f, ensure_ascii=False, indent=2)
     print(f"Ajouté {len(added)} nouvelle(s) actualité(s) dans {NEWS_FILE}.")
