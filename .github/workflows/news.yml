@@ -28,6 +28,26 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python3 update_news.py
 
+      - name: Préparer l'aperçu des NOUVELLES actualités
+        run: |
+          python3 - << 'PY'
+          import json, subprocess
+
+          try:
+              old_raw = subprocess.check_output(["git", "show", "HEAD:news.json"], text=True)
+              old_urls = {x.get("url") for x in json.loads(old_raw) if x.get("url")}
+          except Exception:
+              old_urls = set()
+
+          with open("news.json", "r", encoding="utf-8") as f:
+              current = json.load(f)
+
+          new_items = [x for x in current if x.get("url") not in old_urls]
+          with open("/tmp/telegram_news.json", "w", encoding="utf-8") as f:
+              json.dump(new_items[:6], f, ensure_ascii=False)
+          print(f"Nouvelles actualités prêtes pour Telegram : {len(new_items)}")
+          PY
+
       - name: Créer une demande de validation (Pull Request)
         id: cpr
         uses: peter-evans/create-pull-request@v7
@@ -52,24 +72,31 @@ jobs:
           PR_URL: ${{ steps.cpr.outputs.pull-request-url }}
         run: |
           python3 - << 'PY'
-          import json, os, urllib.request
+          import html, json, os, urllib.request
 
           token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
           chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
           pr_url = os.environ.get("PR_URL", "").strip()
 
           if not token or not chat_id:
-              print("[INFO] Secrets Telegram non configurés, notification ignorée.")
+              print("[INFO] Secrets Telegram non configurés.")
               raise SystemExit(0)
 
-          with open("news.json", "r", encoding="utf-8") as f:
-              items = json.load(f)[:5]
+          try:
+              with open("/tmp/telegram_news.json", "r", encoding="utf-8") as f:
+                  items = json.load(f)
+          except Exception:
+              items = []
+
+          if not items:
+              print("[INFO] Aucune nouvelle actualité à notifier.")
+              raise SystemExit(0)
 
           lines = ["🗞️ <b>أخبار جديدة جاهزة للمراجعة — TawjihPostBac</b>\n"]
           for i, it in enumerate(items, 1):
-              dt = it.get("date", "")
-              ar = it.get("title_ar") or it.get("title_fr") or ""
-              fr = it.get("title_fr") or ""
+              dt = html.escape(it.get("date", ""))
+              ar = html.escape(it.get("title_ar") or it.get("title_fr") or "")
+              fr = html.escape(it.get("title_fr") or "")
               lines.append(f"{i}. <b>{ar}</b>\n   <i>{fr}</i> ({dt})")
 
           lines.append("\nاضغط على الزر أدناه لمراجعة الأخبار والموافقة على النشر (Merge) أو الرفض (Close).")
