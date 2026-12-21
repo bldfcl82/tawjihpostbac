@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
 
 jobs:
   update-news:
@@ -22,13 +23,75 @@ jobs:
           python-version: "3.11"
 
       - name: Mettre à jour news.json via Gemini
+        id: run_news
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python3 update_news.py
 
-      - name: Enregistrer si modifié
+      - name: Créer une demande de validation (Pull Request)
+        id: cpr
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          branch: news-pending
+          delete-branch: true
+          commit-message: "chore: nouvelles actualités en attente de validation"
+          title: "🗞️ Nouvelles actualités à valider — TawjihPostBac"
+          body: |
+            Le robot a trouvé de nouvelles actualités pour **tawjihpostbac.ma**.
+
+            - **Pour publier** : vérifiez `news.json` puis cliquez sur **Merge pull request** → **Confirm merge**.
+            - **Pour modifier** : cliquez sur **Files changed** → **Edit file** avant d'approuver.
+            - **Pour refuser** : cliquez sur **Close pull request** (rien ne sera publié).
+
+      - name: Envoyer la notification sur Telegram
+        if: steps.cpr.outputs.pull-request-operation == 'created' || steps.cpr.outputs.pull-request-operation == 'updated'
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          PR_URL: ${{ steps.cpr.outputs.pull-request-url }}
         run: |
-          git config user.name "TawjihPostBac Bot"
-          git config user.email "bot@tawjihpostbac.ma"
-          git add news.json
-          git diff --staged --quiet || (git commit -m "chore: mise à jour automatique des actualités" && git push)
+          python3 - << 'PY'
+          import json, os, urllib.request
+
+          token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+          chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+          pr_url = os.environ.get("PR_URL", "").strip()
+
+          if not token or not chat_id:
+              print("[INFO] Secrets Telegram non configurés, notification ignorée.")
+              raise SystemExit(0)
+
+          with open("news.json", "r", encoding="utf-8") as f:
+              items = json.load(f)[:5]
+
+          lines = ["🗞️ <b>أخبار جديدة جاهزة للمراجعة — TawjihPostBac</b>\n"]
+          for i, it in enumerate(items, 1):
+              dt = it.get("date", "")
+              ar = it.get("title_ar") or it.get("title_fr") or ""
+              fr = it.get("title_fr") or ""
+              lines.append(f"{i}. <b>{ar}</b>\n   <i>{fr}</i> ({dt})")
+
+          lines.append("\nاضغط على الزر أدناه لمراجعة الأخبار والموافقة على النشر (Merge) أو الرفض (Close).")
+
+          payload = {
+              "chat_id": chat_id,
+              "text": "\n".join(lines),
+              "parse_mode": "HTML",
+              "disable_web_page_preview": True,
+              "reply_markup": {
+                  "inline_keyboard": [
+                      [{"text": "👀 مراجعة ونشر (GitHub)", "url": pr_url}]
+                  ]
+              },
+          }
+
+          req = urllib.request.Request(
+              f"https://api.telegram.org/bot{token}/sendMessage",
+              data=json.dumps(payload).encode("utf-8"),
+              headers={"Content-Type": "application/json"},
+              method="POST",
+          )
+          with urllib.request.urlopen(req, timeout=15) as resp:
+              print("Telegram envoyé:", resp.status)
+          PY
