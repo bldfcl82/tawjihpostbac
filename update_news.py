@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 
 NEWS_FILE = "news.json"
 MAX_ITEMS = 12
-GEMINI_MODEL = "gemini-2.5-flash"
+GEMINI_MODEL = "gemini-3.5-flash-lite"
 USER_AGENT = "Mozilla/5.0 (compatible; TawjihPostBacBot/2.0; +https://tawjihpostbac.ma)"
 
 # Domaines dont les images contiennent un logo/badge tiers : on les ignore pour afficher le visuel Tawjih Post-Bac
