@@ -1,39 +1,12 @@
 [
   {
-    "date": "2026-12-21",
-    "title_fr": "Séjour universitaire en France : Campus France Maroc",
-    "title_ar": "الإقامة الجامعية في فرنسا: كامبيوس فرانس المغرب",
-    "summary_fr": "Guide et informations essentielles pour réussir votre projet d'études supérieures en France avec Campus France.",
-    "summary_ar": "دليل ومعلومات أساسية لإنجاح مشروع دراستك العليا في فرنسا عبر كامبيوس فرانس.",
-    "url": "https://www.maroc.campusfrance.org/sejour-universitaire-en-france-une-aventure-inoubliable",
-    "image": "https://www.maroc.campusfrance.org/sites/pays/files/maroc/Fotolia_111175256_Subscription_Monthly_M.jpg"
-  },
-  {
-    "date": "2026-12-21",
-    "title_fr": "Procédures Campus France Maroc pour les étudiants",
-    "title_ar": "إجراءات كامبيوس فرانس المغرب للطلبة",
-    "summary_fr": "Tout savoir sur les étapes et les démarches administratives de la procédure Campus France Maroc.",
-    "summary_ar": "كل ما يجب معرفته حول مراحل والإجراءات الإدارية الخاصة بمنصة كامبيوس فرانس المغرب.",
-    "url": "https://www.maroc.campusfrance.org/les-procedures-de-campus-france-maroc",
-    "image": "https://www.maroc.campusfrance.org/sites/pays/files/maroc/visas%20et%20cartes%20de%20s%C3%A9jour.jpg"
-  },
-  {
-    "date": "2026-12-21",
-    "title_fr": "Cursus et concours Médecine 2026 au Maroc",
-    "title_ar": "مسارات ومباريات الطب 2026 بالمغرب",
-    "summary_fr": "Actualités et informations sur les études de médecine et les concours d'accès pour l'année 2026.",
-    "summary_ar": "أجدد المستجدات والمعلومات حول دراسات الطب ومباريات الولوج برسم سنة 2026.",
-    "url": "https://www.cursussup.com/cursussup-gov-ma-medecine",
-    "image": "https://orientation-chabab.com/images/cursussup-gov-ma-medecine.webp"
-  },
-  {
     "date": "2026-12-16",
     "title_fr": "Campus France Maroc : inscription prolongée",
     "title_ar": "كامبوس فرانس المغرب : تمديد التسجيل",
     "summary_fr": "Date limite des candidatures prolongée jusqu'au 15 janvier 2027 à 23h59 (heure du Maroc).",
     "summary_ar": "تم تمديد آخر أجل للتسجيل وتقديم ملفات الترشيح إلى غاية 15 يناير 2027 على الساعة 23:59 بتوقيت المغرب.",
     "url": "https://www.maroc.campusfrance.org/",
-    "image": "news-campus-france.jpeg"
+    "image": "news-parcoursup.jpeg"
   },
   {
     "date": "2026-12-10",
@@ -42,7 +15,7 @@
     "summary_fr": "Ouverture des vœux le 18 janvier et clôture le 11 mars 2027.",
     "summary_ar": "فتح تسجيل الرغبات في 18 يناير وإغلاقه في 11 مارس 2027.",
     "url": "https://www.parcoursup.gouv.fr/",
-    "image": "news-parcoursup.jpeg"
+    "image": "news-campus-france.jpeg"
   },
   {
     "date": "2026-12-08",
@@ -52,23 +25,5 @@
     "summary_ar": "باب الترشيح مفتوح من 15 دجنبر 2026 إلى 15 مارس 2027.",
     "url": "https://www.um6p.ma/",
     "image": "news-um6p-fgses.jpeg"
-  },
-  {
-    "date": "2026-09-26",
-    "title_fr": "Résultats ENIAD Berkane Cycle Préparatoire 2026",
-    "title_ar": "النتائج النهائية للمعهد العالي للذكاء الاصطناعي بركان 2026",
-    "summary_fr": "Publication des listes principales et d'attente pour le cycle préparatoire de l'ENIAD Berkane.",
-    "summary_ar": "إعلان اللوائح الرئيسية ولائحتي الانتظار الخاص بالسلك التحضيري للمعهد العالي للذكاء الاصطناعي ببركان.",
-    "url": "https://www.tawjihnet.net/resultats-definitifs-eniad-berkane-cycle-preparatoire-2026-2027/",
-    "image": ""
-  },
-  {
-    "date": "2026-09-18",
-    "title_fr": "Résultats ENSIASD Taroudant Cycle Préparatoire 2026",
-    "title_ar": "النتائج النهائية للمدرسة الوطنية للذكاء الاصطناعي تارودانت 2026",
-    "summary_fr": "Diffusion des listes définitives des admis au cycle préparatoire de l'ENSIASD de Taroudant.",
-    "summary_ar": "إصدار اللوائح النهائية المقبولين في السلك التحضيري للمدرسة الوطنية للذكاء الاصطناعي بتارودانت.",
-    "url": "https://www.tawjihnet.net/resultats-definitifs-ensiasd-taroudant-cycle-preparatoire-2026-2027/",
-    "image": ""
   }
 ]
