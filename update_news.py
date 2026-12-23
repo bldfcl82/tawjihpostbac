@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
 """
-Met à jour automatiquement news.json pour tawjihpostbac.ma (100% GRATUIT).
-- Collecte les vraies actualités récentes (RSS avec pubDate <= 30 jours).
-- Rejette les pages guides génériques (sans date) et les doublons.
-- 1 SEUL appel batch à Gemini (gemini-3.5-flash-lite) sans google_search.
-- Aucune dépendance externe (bibliothèque standard Python 3 uniquement).
+Collecte les nouvelles actualités marocaines d'orientation (100% GRATUIT)
+et les enregistre dans pending_batch.json pour créer 1 Pull Request + 1 message Telegram PAR actualité.
 """
 
 import email.utils
+import hashlib
 import json
 import os
 import re
@@ -20,7 +18,7 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 
 NEWS_FILE = "news.json"
-MAX_ITEMS = 12
+PENDING_FILE = "pending_batch.json"
 MAX_AGE_DAYS = 30
 GEMINI_MODEL = "gemini-3.5-flash-lite"
 USER_AGENT = (
@@ -28,7 +26,6 @@ USER_AGENT = (
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 )
 
-# Domaines dont les images contiennent souvent un badge/logo tiers : on les ignore
 BLOCKED_IMAGE_DOMAINS = ("tawjihnet.net",)
 
 # Forcer IPv4 pour éviter "[Errno 101] Network is unreachable" sur GitHub Actions
@@ -119,10 +116,8 @@ def fetch_rss(feed_url: str, source_name: str, limit: int = 8) -> list[dict]:
         desc = strip_html(node.findtext("description") or "")[:450]
         pub_raw = (node.findtext("pubDate") or "").strip()
         pub_dt = parse_pubdate(pub_raw)
-
         if pub_dt and pub_dt < cutoff:
             continue
-
         iso_date = pub_dt.strftime("%Y-%m-%d") if pub_dt else ""
         img = ""
         if not blocked:
@@ -189,7 +184,7 @@ def batch_analyze_with_gemini(candidates: list[dict], existing_titles: list[str]
         {"i": idx, "source": c["source"], "date": c["date"], "title": c["title"], "desc": c["desc"][:280]}
         for idx, c in enumerate(candidates)
     ]
-    already = "\n".join(f"- {t}" for t in existing_titles[:12]) or "- (aucune)"
+    already = "\n".join(f"- {t}" for t in existing_titles[:15]) or "- (aucune)"
 
     prompt = f"""Nous sommes le {today}. Tu es le rédacteur en chef de TawjihPostBac (tawjihpostbac.ma), portail marocain d'orientation post-bac.
 
@@ -249,8 +244,11 @@ Réponds UNIQUEMENT par un tableau JSON valide (sans ```json) avec ces clés exa
                 img = extract_meta_image(html, final_url)
             except Exception:
                 pass
+        dt = (s.get("date") or src["date"] or today).strip()[:10]
+        uid = hashlib.sha1(src["url"].encode("utf-8")).hexdigest()[:8]
         results.append({
-            "date": (s.get("date") or src["date"] or today).strip()[:10],
+            "id": f"{dt}-{uid}",
+            "date": dt,
             "title_fr": (s.get("title_fr") or src["title"]).strip(),
             "title_ar": (s.get("title_ar") or src["title"]).strip(),
             "summary_fr": (s.get("summary_fr") or "").strip(),
@@ -264,7 +262,7 @@ Réponds UNIQUEMENT par un tableau JSON valide (sans ```json) avec ces clés exa
 def main() -> None:
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not api_key:
-        raise SystemExit("GEMINI_API_KEY manquante dans les variables d'environnement.")
+        raise SystemExit("GEMINI_API_KEY manquante.")
 
     existing = []
     if os.path.isfile(NEWS_FILE):
@@ -276,30 +274,23 @@ def main() -> None:
     candidates = collect_candidates(seen_urls)
     print(f"[INFO] Total nouveaux candidats datés : {len(candidates)}")
 
-    if not candidates:
-        print("Aucune nouvelle actualité récente trouvée.")
-        return
+    added = []
+    if candidates:
+        try:
+            added = batch_analyze_with_gemini(candidates, existing_titles, api_key)
+        except urllib.error.HTTPError as err:
+            body = err.read().decode("utf-8", errors="replace")[:400]
+            print(f"[ERROR] HTTP {err.code} depuis Gemini API: {body}")
+            raise SystemExit(1)
+        except Exception as err:
+            print(f"[ERROR] Erreur Gemini: {err}")
+            raise SystemExit(1)
 
-    try:
-        added = batch_analyze_with_gemini(candidates, existing_titles, api_key)
-    except urllib.error.HTTPError as err:
-        body = err.read().decode("utf-8", errors="replace")[:400]
-        print(f"[ERROR] HTTP {err.code} depuis Gemini API: {body}")
-        raise SystemExit(1)
-    except Exception as err:
-        print(f"[ERROR] Erreur Gemini: {err}")
-        raise SystemExit(1)
-
-    if not added:
-        print("Aucune nouvelle actualité pertinente retenue.")
-        return
-
-    merged = (added + existing)[:MAX_ITEMS]
-    merged.sort(key=lambda x: x.get("date", ""), reverse=True)
-    with open(NEWS_FILE, "w", encoding="utf-8") as f:
-        json.dump(merged, f, ensure_ascii=False, indent=2)
-    print(f"Ajouté {len(added)} nouvelle(s) actualité(s) dans {NEWS_FILE}.")
+    with open(PENDING_FILE, "w", encoding="utf-8") as f:
+        json.dump(added, f, ensure_ascii=False, indent=2)
+    print(f"[INFO] {len(added)} nouvelle(s) actualité(s) enregistrée(s) dans {PENDING_FILE}.")
 
 
 if __name__ == "__main__":
     main()
+    
