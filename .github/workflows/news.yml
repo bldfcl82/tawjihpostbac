@@ -5,120 +5,214 @@ on:
     # Exécution automatique deux fois par jour à 08:00 et 18:00 UTC
     - cron: "0 8,18 * * *"
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "news-approved/**"
 
 permissions:
   contents: write
   pull-requests: write
 
 jobs:
-  update-news:
+  # Job 1 : Rechercher les nouvelles actualités et ouvrir 1 PR + 1 alerte Telegram PAR actualité
+  propose-news:
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     steps:
       - name: Récupérer le dépôt
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Configurer Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
 
-      - name: Mettre à jour news.json via Gemini
-        id: run_news
+      - name: Chercher les actualités (pending_batch.json)
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python3 update_news.py
 
-      - name: Préparer l'aperçu des NOUVELLES actualités
-        run: |
-          python3 - << 'PY'
-          import json, subprocess
-
-          try:
-              old_raw = subprocess.check_output(["git", "show", "HEAD:news.json"], text=True)
-              old_urls = {x.get("url") for x in json.loads(old_raw) if x.get("url")}
-          except Exception:
-              old_urls = set()
-
-          with open("news.json", "r", encoding="utf-8") as f:
-              current = json.load(f)
-
-          new_items = [x for x in current if x.get("url") not in old_urls]
-          with open("/tmp/telegram_news.json", "w", encoding="utf-8") as f:
-              json.dump(new_items[:6], f, ensure_ascii=False)
-          print(f"Nouvelles actualités prêtes pour Telegram : {len(new_items)}")
-          PY
-
-      - name: Créer une demande de validation (Pull Request)
-        id: cpr
-        uses: peter-evans/create-pull-request@v7
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          branch: news-pending
-          delete-branch: true
-          commit-message: "chore: nouvelles actualités en attente de validation"
-          title: "🗞️ Nouvelles actualités à valider — TawjihPostBac"
-          body: |
-            Le robot a trouvé de nouvelles actualités pour **tawjihpostbac.ma**.
-
-            - **Pour publier** : vérifiez `news.json` puis cliquez sur **Merge pull request** → **Confirm merge**.
-            - **Pour modifier** : cliquez sur **Files changed** → **Edit file** avant d'approuver.
-            - **Pour refuser** : cliquez sur **Close pull request** (rien ne sera publié).
-
-      - name: Envoyer la notification sur Telegram
-        if: steps.cpr.outputs.pull-request-operation == 'created' || steps.cpr.outputs.pull-request-operation == 'updated'
+      - name: Ouvrir 1 PR et envoyer 1 message Telegram par actualité
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPO: ${{ github.repository }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          PR_URL: ${{ steps.cpr.outputs.pull-request-url }}
         run: |
           python3 - << 'PY'
-          import html, json, os, urllib.request
+          import html, json, os, subprocess, urllib.error, urllib.request
 
-          token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
-          chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
-          pr_url = os.environ.get("PR_URL", "").strip()
-
-          if not token or not chat_id:
-              print("[INFO] Secrets Telegram non configurés.")
+          if not os.path.isfile("pending_batch.json"):
+              print("Aucun fichier pending_batch.json.")
               raise SystemExit(0)
 
-          try:
-              with open("/tmp/telegram_news.json", "r", encoding="utf-8") as f:
-                  items = json.load(f)
-          except Exception:
-              items = []
+          with open("pending_batch.json", "r", encoding="utf-8") as f:
+              items = json.load(f)
 
           if not items:
-              print("[INFO] Aucune nouvelle actualité à notifier.")
+              print("Aucune nouvelle actualité à proposer.")
               raise SystemExit(0)
 
-          lines = ["🗞️ <b>أخبار جديدة جاهزة للمراجعة — TawjihPostBac</b>\n"]
-          for i, it in enumerate(items, 1):
-              dt = html.escape(it.get("date", ""))
-              ar = html.escape(it.get("title_ar") or it.get("title_fr") or "")
-              fr = html.escape(it.get("title_fr") or "")
-              lines.append(f"{i}. <b>{ar}</b>\n   <i>{fr}</i> ({dt})")
+          gh_token = os.environ["GH_TOKEN"]
+          repo = os.environ["GITHUB_REPO"]
+          tg_token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+          tg_chat = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 
-          lines.append("\nاضغط على الزر أدناه لمراجعة الأخبار والموافقة على النشر (Merge) أو الرفض (Close).")
+          subprocess.run(["git", "config", "user.name", "TawjihPostBac Bot"], check=True)
+          subprocess.run(["git", "config", "user.email", "bot@tawjihpostbac.ma"], check=True)
 
-          payload = {
-              "chat_id": chat_id,
-              "text": "\n".join(lines),
-              "parse_mode": "HTML",
-              "disable_web_page_preview": True,
-              "reply_markup": {
-                  "inline_keyboard": [
-                      [{"text": "👀 مراجعة ونشر (GitHub)", "url": pr_url}]
-                  ]
-              },
-          }
+          def branch_exists(branch):
+              res = subprocess.run(
+                  ["git", "ls-remote", "--heads", "origin", branch],
+                  capture_output=True, text=True
+              )
+              return bool(res.stdout.strip())
 
-          req = urllib.request.Request(
-              f"https://api.telegram.org/bot{token}/sendMessage",
-              data=json.dumps(payload).encode("utf-8"),
-              headers={"Content-Type": "application/json"},
-              method="POST",
-          )
-          with urllib.request.urlopen(req, timeout=15) as resp:
-              print("Telegram envoyé:", resp.status)
+          def create_pr(branch, title, body):
+              url = f"https://api.github.com/repos/{repo}/pulls"
+              data = json.dumps({
+                  "title": title,
+                  "head": branch,
+                  "base": "main",
+                  "body": body,
+              }).encode("utf-8")
+              req = urllib.request.Request(
+                  url, data=data, method="POST",
+                  headers={
+                      "Authorization": f"Bearer {gh_token}",
+                      "Accept": "application/vnd.github+json",
+                      "Content-Type": "application/json",
+                  },
+              )
+              with urllib.request.urlopen(req, timeout=20) as resp:
+                  return json.loads(resp.read().decode("utf-8"))["html_url"]
+
+          def send_telegram(item, pr_url):
+              if not tg_token or not tg_chat:
+                  return
+              ar_t = html.escape(item.get("title_ar", ""))
+              fr_t = html.escape(item.get("title_fr", ""))
+              ar_s = html.escape(item.get("summary_ar", ""))
+              dt = html.escape(item.get("date", ""))
+              src = html.escape(item.get("url", ""))
+              text = (
+                  f"📰 <b>خبر جديد مقترح — TawjihPostBac</b>\n\n"
+                  f"<b>{ar_t}</b>\n"
+                  f"<i>{fr_t}</i>\n"
+                  f"📅 {dt}\n\n"
+                  f"{ar_s}\n\n"
+                  f"اضغط الزر لنشر هذا الخبر وحده (<b>Merge</b>) أو تجاهله (<b>Close</b>)."
+              )
+              payload = {
+                  "chat_id": tg_chat,
+                  "text": text,
+                  "parse_mode": "HTML",
+                  "disable_web_page_preview": True,
+                  "reply_markup": {
+                      "inline_keyboard": [
+                          [{"text": "✅ نشر أو ❌ تجاهل هذا الخبر", "url": pr_url}],
+                          [{"text": "🔗 المصدر", "url": item.get("url", pr_url)}],
+                      ]
+                  },
+              }
+              req = urllib.request.Request(
+                  f"https://api.telegram.org/bot{tg_token}/sendMessage",
+                  data=json.dumps(payload).encode("utf-8"),
+                  headers={"Content-Type": "application/json"},
+                  method="POST",
+              )
+              with urllib.request.urlopen(req, timeout=15) as resp:
+                  print("Telegram envoyé:", resp.status)
+
+          for it in items:
+              item_id = it["id"]
+              branch = f"news/{item_id}"
+              filepath = f"news-approved/{item_id}.json"
+
+              if os.path.isfile(filepath) or branch_exists(branch):
+                  print(f"[SKIP] Déjà proposé ou publié : {item_id}")
+                  continue
+
+              subprocess.run(["git", "checkout", "main"], check=True)
+              subprocess.run(["git", "checkout", "-B", branch], check=True)
+              os.makedirs("news-approved", exist_ok=True)
+              payload = {k: it[k] for k in ("date", "title_fr", "title_ar", "summary_fr", "summary_ar", "url", "image")}
+              with open(filepath, "w", encoding="utf-8") as f:
+                  json.dump(payload, f, ensure_ascii=False, indent=2)
+
+              subprocess.run(["git", "add", filepath], check=True)
+              subprocess.run(["git", "commit", "-m", f"news: {it['title_fr'][:60]}"], check=True)
+              subprocess.run(["git", "push", "-f", "origin", branch], check=True)
+
+              pr_title = f"📰 {it['title_ar']} | {it['title_fr']}"[:200]
+              pr_body = (
+                  f"**{it['title_ar']}**\n{it['title_fr']}\n\n"
+                  f"- 📅 Date : `{it['date']}`\n"
+                  f"- 🔗 Source : {it['url']}\n"
+                  f"- 📝 {it['summary_fr']}\n\n"
+                  f"👉 **Merge** pour publier ce seul article, ou **Close** pour l'ignorer."
+              )
+              try:
+                  pr_url = create_pr(branch, pr_title, pr_body)
+                  print(f"[OK] PR créée : {pr_url}")
+                  send_telegram(it, pr_url)
+              except urllib.error.HTTPError as err:
+                  print(f"[WARN] Erreur PR {item_id}: {err.code} {err.read().decode('utf-8', 'replace')[:200]}")
+
+          subprocess.run(["git", "checkout", "main"], check=True)
           PY
+
+  # Job 2 : Dès que vous cliquez Merge sur un خبر، إعادة بناء news.json تلقائياً ونشره
+  rebuild-news-json:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v4
+
+      - name: Reconstruire news.json à partir des articles validés
+        run: |
+          python3 - << 'PY'
+          import glob, json, os
+
+          existing = []
+          if os.path.isfile("news.json"):
+              with open("news.json", "r", encoding="utf-8") as f:
+                  existing = json.load(f)
+
+          approved = []
+          for path in sorted(glob.glob("news-approved/*.json")):
+              try:
+                  with open(path, "r", encoding="utf-8") as f:
+                      approved.append(json.load(f))
+              except Exception as err:
+                  print(f"[WARN] Fichier ignoré ({path}): {err}")
+
+          seen = set()
+          merged = []
+          # Priorité aux articles validés puis aux articles manuels déjà présents
+          for item in approved + existing:
+              u = (item.get("url") or "").rstrip("/").lower()
+              if u and u in seen:
+                  continue
+              if u:
+                  seen.add(u)
+              merged.append(item)
+
+          merged.sort(key=lambda x: x.get("date", ""), reverse=True)
+          merged = merged[:12]
+
+          with open("news.json", "w", encoding="utf-8") as f:
+              json.dump(merged, f, ensure_ascii=False, indent=2)
+          print(f"news.json mis à jour ({len(merged)} article(s)).")
+          PY
+
+      - name: Enregistrer news.json si modifié
+        run: |
+          git config user.name "TawjihPostBac Bot"
+          git config user.email "bot@tawjihpostbac.ma"
+          git add news.json
+          git diff --staged --quiet || (git commit -m "chore: publication des actualités validées" && git push)
