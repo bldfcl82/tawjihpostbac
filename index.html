@@ -185,6 +185,54 @@ footer{border-top:1px solid var(--line);padding:22px 0 30px;color:var(--mute);fo
 section[id],#grid{scroll-margin-top:68px}
 header{padding:18px 0 64px}
 .ad-slot{margin:12px 0 16px;background:var(--card);border:1.5px dashed rgba(212,164,55,.65);border-radius:14px;padding:12px 16px;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}.ad-slot.is-empty{display:none}.ad-info{display:flex;align-items:center;gap:12px;flex:1;min-width:220px}.ad-badge{background:rgba(212,164,55,.18);color:var(--brand2);border:1px solid rgba(212,164,55,.45);font-size:10px;font-weight:800;padding:3px 8px;border-radius:99px;text-transform:uppercase;white-space:nowrap}.ad-thumb{width:72px;height:48px;object-fit:cover;border-radius:8px;flex-shrink:0}.ad-txt h4{margin:0 0 2px;font-size:14px;color:var(--ink)}.ad-txt p{margin:0;font-size:12.5px;color:var(--mute)}.ad-cta{background:var(--brand2);color:#14213d;text-decoration:none;font-weight:700;font-size:12.5px;padding:8px 14px;border-radius:9px;white-space:nowrap}.ad-cta:hover{opacity:.9}.card.sponsored{border:1.5px solid var(--brand2);border-left:5px solid var(--brand2)}[dir=rtl] .card.sponsored{border-left:1.5px solid var(--brand2);border-right:5px solid var(--brand2)}.sp-tag{display:inline-flex;align-items:center;gap:4px;background:rgba(212,164,55,.2);color:var(--brand2);font-size:11px;font-weight:800;padding:2px 8px;border-radius:99px;margin-bottom:6px}
+/* === Apple-like Motion & Glass Polish === */
+:root {
+  --ease-apple: cubic-bezier(0.22, 1, 0.36, 1);
+}
+.topbar {
+  background: rgba(11, 29, 63, 0.78);
+  backdrop-filter: blur(16px) saturate(165%);
+  -webkit-backdrop-filter: blur(16px) saturate(165%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 8px 28px rgba(11, 29, 63, 0.16);
+  transition: background 0.35s var(--ease-apple), box-shadow 0.35s var(--ease-apple);
+}
+.stats .st b {
+  font-variant-numeric: tabular-nums;
+  display: inline-block;
+  transition: transform 0.25s var(--ease-apple);
+}
+.card, .ncard {
+  transition: transform 0.32s var(--ease-apple), box-shadow 0.32s var(--ease-apple), border-color 0.25s var(--ease-apple);
+}
+@media (hover: hover) {
+  .card:hover, .ncard:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 12px 28px rgba(11, 29, 63, 0.09);
+  }
+}
+.card a.go, .tbtn, .ad-cta, .ncard-link, .dom-h, .wc {
+  transition: transform 0.18s var(--ease-apple), background-color 0.22s var(--ease-apple), color 0.22s var(--ease-apple), opacity 0.2s var(--ease-apple), border-color 0.22s var(--ease-apple);
+}
+.card a.go:active, .tbtn:active, .ad-cta:active, .ncard-link:active, .dom-h:active, .wc:active {
+  transform: scale(0.96);
+}
+.dom-grp .dom-h .chev {
+  transition: transform 0.32s var(--ease-apple);
+}
+@keyframes softPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(199, 119, 0, 0.45); }
+  50% { box-shadow: 0 0 0 6px rgba(199, 119, 0, 0); }
+}
+.bientot .badge {
+  animation: softPulse 2.4s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition-duration: 0.01ms !important;
+  }
+}
 </style>
 </head>
 <body>
