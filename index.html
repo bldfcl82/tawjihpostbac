@@ -869,5 +869,46 @@ document.addEventListener("click",e=>{
 });
 syncThemeBtn();
 </script>
+<script>
+(() => {
+  const ids = ["n-o", "n-s", "n-b", "n-c", "n-t"];
+  const easeOut = (t) => 1 - Math.pow(1 - t, 3);
+  const state = {};
+
+  function animateTo(el, target) {
+    const id = el.id;
+    const from = Number.isFinite(state[id]) ? state[id] : 0;
+    if (from === target) return;
+    state[id] = target;
+    const start = performance.now();
+    const dur = 550;
+    function step(now) {
+      const p = Math.min(1, (now - start) / dur);
+      const val = Math.round(from + (target - from) * easeOut(p));
+      if (el.textContent !== String(val)) el.textContent = String(val);
+      if (p < 1) requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+  }
+
+  ids.forEach((id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    let busy = false;
+    const run = () => {
+      if (busy) return;
+      const n = parseInt(el.textContent.trim(), 10);
+      if (Number.isNaN(n)) return;
+      busy = true;
+      animateTo(el, n);
+      setTimeout(() => { busy = false; }, 60);
+    };
+    run();
+    new MutationObserver(() => {
+      if (!busy) run();
+    }).observe(el, { childList: true, characterData: true, subtree: true });
+  });
+})();
+</script>
 </body>
 </html>
